@@ -7,6 +7,30 @@
 
 const DOUBAN_API_URL = process.env.NEXT_PUBLIC_DOUBAN_API_URL || 'https://iamyourfather.link0.me'
 
+const COVER_FIELDS = ['cover', 'poster_vertical', 'poster_horizontal', 'img'] as const;
+
+// douban-images.aipan.me is NXDOMAIN, so hashed covers cannot load
+// or be reverse-looked-up; rewrite to __id/<id> for the image proxy.
+function normalizeCovers<T>(value: T): T {
+  if (Array.isArray(value)) {
+    value.forEach((item) => normalizeCovers(item));
+    return value;
+  }
+  if (!value || typeof value !== 'object') return value;
+  const obj = value as Record<string, unknown>;
+  const { id } = obj;
+  if ((typeof id === 'string' || typeof id === 'number') && /^\d+$/.test(String(id))) {
+    for (const field of COVER_FIELDS) {
+      const cover = obj[field];
+      if (typeof cover === 'string' && cover.includes('douban-images.aipan.me')) {
+        obj[field] = `https://douban-images.aipan.me/__id/${id}`;
+      }
+    }
+  }
+  Object.values(obj).forEach((item) => normalizeCovers(item));
+  return value;
+}
+
 /**
  * 通用请求函数
  */
@@ -28,9 +52,9 @@ async function fetchFromService<T>(endpoint: string, options?: RequestInit): Pro
     // 1. 包装格式: { code: 200, data: {...} }
     // 2. 直接格式: { id: ..., title: ... }
     if (data.code !== undefined && data.data !== undefined) {
-      return data.data;
+      return normalizeCovers(data.data);
     }
-    return data;
+    return normalizeCovers(data);
   } catch (error) {
     console.error(`Douban API error [${endpoint}]:`, error);
     throw error;
